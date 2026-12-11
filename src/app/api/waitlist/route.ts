@@ -4,6 +4,7 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { Pool } from "pg";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
+import { sendWelcomeEmail } from "@/lib/email";
 
 export const runtime = "nodejs";
 
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Quietly accept bot submissions without storing them.
+    // Quietly accept bot submissions without storing or emailing them.
     if (clean(body.website)) {
       return NextResponse.json({ success: true });
     }
@@ -117,8 +118,7 @@ export async function POST(request: NextRequest) {
     if (!phone) {
       return NextResponse.json(
         {
-          error:
-            "Please enter a valid Nigerian phone number",
+          error: "Please enter a valid Nigerian phone number",
         },
         { status: 400 },
       );
@@ -132,11 +132,20 @@ export async function POST(request: NextRequest) {
       [fullName, email, phone],
     );
 
+    // Reject duplicate registrations.
     if (result.rowCount === 0) {
       return NextResponse.json(
         { error: "That email address is already on the waitlist." },
         { status: 409 },
       );
+    }
+
+    // Send welcome email only after successful registration.
+    // Email failure must not invalidate the registration.
+    try {
+      await sendWelcomeEmail(email, fullName);
+    } catch (emailError) {
+      console.error("Welcome email failed:", emailError);
     }
 
     return NextResponse.json({ success: true });
